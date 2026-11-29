@@ -35,8 +35,9 @@ export async function GET(request) {
   // ?translateTest=1 checks the Spanish translation without sending anything.
   if (new URL(request.url).searchParams.get("translateTest")) {
     const sample = "Guest says the A/C is blowing warm air at the Sky Castle.";
-    const translated = await translateToSpanish(sample);
-    return NextResponse.json({ sample, translated, translatedOk: translated !== sample });
+    const diag = {};
+    const translated = await translateToSpanish(sample, diag);
+    return NextResponse.json({ sample, translated, translatedOk: translated !== sample, diag });
   }
 
   const [config, jobs, samples] = await Promise.all([
