@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { validateTwilioSignature, normalizePhone } from "@/lib/twilio";
 import { appendSmsMessage, getConfig } from "@/lib/kv";
 import { sendPlainEmail } from "@/lib/sendgrid";
+import { handleWorkerMessage } from "@/lib/maintenance";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -36,6 +37,20 @@ export async function POST(request) {
     if (!valid) {
       return new NextResponse("Invalid Twilio signature", { status: 403 });
     }
+  }
+
+  // Replies from the maintenance worker (VOY / LISTO), over SMS or WhatsApp,
+  // update maintenance jobs and don't go to the guest SMS inbox.
+  try {
+    const maintenance = await handleWorkerMessage({ from: params.From, body: params.Body || "" });
+    if (maintenance.handled) return twimlEmpty();
+  } catch (err) {
+    console.error("Maintenance reply handling failed:", err);
+  }
+
+  if (/^whatsapp:/i.test(params.From || "")) {
+    // WhatsApp from anyone else isn't part of the SMS inbox yet.
+    return twimlEmpty();
   }
 
   const twilioNumber = normalizePhone(params.To);
