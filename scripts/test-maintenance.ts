@@ -28,7 +28,12 @@ assert.equal(isUrgentText("The A/C is not working and it's 98 degrees"), true);
 assert.equal(isUrgentText("There's no hot water"), true);
 assert.equal(isUrgentText("Water leaking under the sink"), true);
 assert.equal(isUrgentText("Guest locked out, code won't work"), true);
+assert.equal(isUrgentText("Guest says the A/C is blowing warm air"), true);
+assert.equal(isUrgentText("The air conditioner isn't cooling"), true);
+assert.equal(isUrgentText("It's too hot inside the dome"), true);
+assert.equal(isUrgentText("The heater is blowing cold air"), true);
 assert.equal(isUrgentText("A lightbulb is out in the loft"), false);
+assert.equal(isUrgentText("Can we get more towels?"), false);
 
 // HostBuddy payload (shape unknown; check common field names)
 const parsed = parseHostBuddyPayload({
