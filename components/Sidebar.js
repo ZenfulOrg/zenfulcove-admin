@@ -154,6 +154,25 @@ const CATEGORIES = [
     ),
   },
   {
+    id: "maintenance",
+    label: "Maintenance",
+    href: "/admin/maintenance",
+    icon: (
+      <svg
+        width="20"
+        height="20"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4 2.5-2.5z" />
+      </svg>
+    ),
+  },
+  {
     id: "marketing-opt-ins",
     label: "Marketing Opt-ins",
     href: "/admin/marketing-opt-ins",
