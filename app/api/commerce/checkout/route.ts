@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
-import { normalizeCommerceQuantity } from "@/lib/commerce";
+import {
+  isCelebrationPackage,
+  normalizeCommerceQuantity,
+  packageNoticeMet,
+} from "@/lib/commerce";
 import {
   ensureDefaultCommerceProducts,
   listCommerceProducts,
@@ -145,6 +149,22 @@ export async function POST(req: Request) {
     return NextResponse.json(
       { error: "One or more products are no longer available." },
       { status: 404 }
+    );
+  }
+  if (
+    reservation &&
+    !packageNoticeMet(reservation.arrivalIso) &&
+    cartItems.some(({ productId }) => {
+      const product = productsById.get(productId);
+      return product ? isCelebrationPackage(product) : false;
+    })
+  ) {
+    return NextResponse.json(
+      {
+        error:
+          "Celebration packages need at least 24 hours' notice before your 3:00 PM check-in so we can shop and set everything up. Please call or text us at 512-273-7962 and we'll see what we can do.",
+      },
+      { status: 400 }
     );
   }
   if (
