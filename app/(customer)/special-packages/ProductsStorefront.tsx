@@ -249,7 +249,7 @@ export default function ProductsStorefront({
             <p className="mt-3 max-w-2xl text-sm leading-relaxed text-white/90">
               {isPublic
                 ? "Choose packages and add-ons, then check out securely through Stripe. No reservation needed."
-                : "Choose packages and add-ons for your stay, then check out securely through Stripe."}
+                : "Choose packages and add-ons for your stay, then check out securely through Stripe. Celebration packages need at least 24 hours' notice before your 3:00 PM check-in."}
             </p>
           </div>
         </div>

@@ -134,3 +134,41 @@ export function packageProductIdentity(product: CommerceProduct) {
   }
   return commerceSlug(product.sku || product.title || product.id);
 }
+
+// Celebration packages (birthday, anniversary, romance…) are bought and set up
+// by hand, so they need at least 24 hours' notice before the 3:00 PM check-in.
+// Firewood and other stocked items are not restricted.
+export const PACKAGE_NOTICE_HOURS = 24;
+const CHECKIN_HOUR_CENTRAL = 15;
+
+export function isCelebrationPackage(product: Pick<CommerceProduct, "title" | "sku">) {
+  const text = `${product.title} ${product.sku}`.toLowerCase();
+  if (/\bwood\b|firewood/.test(text)) return false;
+  return /birthday|anniversary|romance|romantic|celebrat|proposal|honeymoon/.test(text);
+}
+
+// UTC milliseconds for `hour`:00 America/Chicago on a YYYY-MM-DD date (DST-safe).
+export function centralTimeMs(dateIso: string, hour: number) {
+  const [y, m, d] = dateIso.slice(0, 10).split("-").map(Number);
+  const guess = Date.UTC(y, m - 1, d, hour);
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Chicago",
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).formatToParts(new Date(guess));
+  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value);
+  const asCentral = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"));
+  return guess + (guess - asCentral);
+}
+
+export function packageOrderDeadlineMs(arrivalIso: string) {
+  return centralTimeMs(arrivalIso, CHECKIN_HOUR_CENTRAL) - PACKAGE_NOTICE_HOURS * 3600 * 1000;
+}
+
+export function packageNoticeMet(arrivalIso: string, nowMs = Date.now()) {
+  return nowMs <= packageOrderDeadlineMs(arrivalIso);
+}
