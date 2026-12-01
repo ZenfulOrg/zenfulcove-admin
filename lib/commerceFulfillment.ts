@@ -1,5 +1,6 @@
 import type Stripe from "stripe";
 import { packageProductIdentity } from "@/lib/commerce";
+import { scheduleFirewoodAlert } from "@/lib/firewoodAlerts";
 import {
   claimCommerceFulfillment,
   getCommercePurchase,
@@ -450,7 +451,12 @@ export async function fulfillCommercePurchase(purchase: CommercePurchase) {
   const bookingNotes = await addLodgifyBookingNotesEntry(purchase);
   const customer = await sendCustomerConfirmation(purchase, from);
   const team = await sendTeamNotification(purchase, from, lodgify, bookingNotes);
-  return { lodgify, bookingNotes, customer, team };
+  // The hourly sweep enrolls the order if this fails.
+  const firewood = await scheduleFirewoodAlert(purchase).catch((err) => {
+    console.error(`Could not schedule firewood alert for ${purchase.id}:`, err);
+    return { scheduled: false, reason: errorSummary(err) };
+  });
+  return { lodgify, bookingNotes, customer, team, firewood };
 }
 
 export async function confirmAndFulfillCommercePurchase(
