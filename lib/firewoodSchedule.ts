@@ -74,17 +74,14 @@ export function firewoodMessages(
 }
 
 // Firewood chosen while booking: Lodgify keeps add-ons on `quote.addon_items`
-// ({ description: "Wood 2 Day Package", amount }). The website's special
-// requests page instead writes a "Wood Bundle" order into the booking notes.
+// ({ description: "Wood 2 Day Package", amount }).
 export function bookingFirewoodItems(
-  booking: { quote?: { addon_items?: Record<string, unknown>[] | null } | null } | null,
-  note = ""
+  booking: { quote?: { addon_items?: Record<string, unknown>[] | null } | null } | null
 ): CommercePurchaseItem[] {
   const found = (booking?.quote?.addon_items || []).map((raw) => ({
     title: String(raw?.description || raw?.name || "").trim(),
     quantity: Math.max(1, Math.floor(Number(raw?.quantity || raw?.units || 1)) || 1),
   }));
-  if (/\bWood Bundle\b/i.test(note)) found.push({ title: "Wood Bundle", quantity: 1 });
   return found
     .map(({ title, quantity }) => ({
       product_id: "lodgify",
@@ -96,4 +93,34 @@ export function bookingFirewoodItems(
       image_url: null,
     }))
     .filter(isFirewoodItem);
+}
+
+// Firewood bought on the website's special requests page, before or during the
+// stay. Each order is written to the booking notes as a "Wood Bundle" block
+// ending in its own "Ref: zc-addon-…" marker, so every order is told apart.
+export function noteFirewoodOrders(note: string) {
+  const orders: { ref: string; items: CommercePurchaseItem[] }[] = [];
+  let from = 0;
+  for (const match of note.matchAll(/Ref: (zc-addon-[0-9a-f]{16})/g)) {
+    const block = note.slice(from, match.index);
+    from = match.index + match[0].length;
+    if (!/Zenfulcove Add-On Purchase/i.test(block)) continue;
+    const line = block.match(/- Wood Bundle(?:\s*·\s*Quantity:\s*(\d+))?/i);
+    if (!line) continue;
+    orders.push({
+      ref: match[1],
+      items: [
+        {
+          product_id: "website",
+          title: "Wood Bundle",
+          sku: "",
+          quantity: Math.max(1, Number(line[1]) || 1),
+          unit_amount_cents: 0,
+          amount_cents: 0,
+          image_url: null,
+        },
+      ],
+    });
+  }
+  return orders;
 }
