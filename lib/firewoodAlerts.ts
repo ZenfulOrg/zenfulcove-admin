@@ -10,11 +10,12 @@ import {
   firewoodSendAtMs,
   firewoodStayEnded,
   isFirewoodItem,
+  noteFirewoodOrders,
 } from "@/lib/firewoodSchedule";
 import { getCommercePurchase } from "@/lib/kv";
 import { getAllBookingsInStayWindow, getBookingV1, getBookingV2Raw } from "@/lib/lodgify";
 import { createJob, getMaintenanceConfig, notifyMaintenanceFamily } from "@/lib/maintenance";
-import { PROPERTY_TO_CABIN, type CommercePurchase } from "@/lib/types";
+import { PROPERTY_TO_CABIN, type CommercePurchase, type CommercePurchaseItem } from "@/lib/types";
 
 const redis = new Redis({
   url: process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL,
@@ -173,57 +174,65 @@ const listStays = getAllBookingsInStayWindow as unknown as (
   params?: Record<string, unknown>
 ) => Promise<LodgifyBooking[]>;
 
-// Firewood the guest added while booking. Looks at guests arriving today (and
-// yesterday, for orders held by quiet hours) and texts each booking once.
+// Firewood sold outside the portal: added while booking (arrivals today, and
+// yesterday for orders held by quiet hours) or bought on the website, which can
+// happen on any day of the stay. Each order is texted once.
 async function sweepBookingFirewood(dryRun: boolean) {
   const now = Date.now();
   const today = todayIso();
-  const from = addDaysIso(today, -1);
+  const yesterday = addDaysIso(today, -1);
   const to = dryRun ? addDaysIso(today, 30) : today;
-  const stays = await listStays(from, to, { includeQuoteDetails: true });
+  const stays = await listStays(yesterday, to, { includeQuoteDetails: true });
   const actions = [];
   for (const listed of stays) {
     const id = String(listed.id || "");
     const arrival = String(listed.arrival || "").slice(0, 10);
     const departure = String(listed.departure || "").slice(0, 10);
-    if (!id || !arrival || arrival < from || arrival > to || arrival < BOOKINGS_FROM) continue;
+    if (!id || !arrival || arrival > to || arrival < BOOKINGS_FROM) continue;
     if (String(listed.status || "").toLowerCase() !== "booked") continue;
     const unit = PROPERTY_TO_CABIN[Number(listed.property_id)] || "";
     if (!unit || firewoodStayEnded(departure, now)) continue;
-    const stateKey = `${STATE_PREFIX}booking:${id}`;
     try {
-      if (!dryRun && (await redis.get(stateKey))) continue;
-      let items = bookingFirewoodItems(listed);
-      // The list can leave out quote lines; the full booking always has them.
-      if (!items.length && Number(listed.subtotals?.addons) > 0) {
-        items = bookingFirewoodItems((await getBookingV2Raw(id)) as LodgifyBooking);
+      const orders: { key: string; items: CommercePurchaseItem[] }[] = [];
+      if (arrival >= yesterday && (dryRun || !(await redis.get(`${STATE_PREFIX}booking:${id}`)))) {
+        let items = bookingFirewoodItems(listed);
+        // The list can leave out quote lines; the full booking always has them.
+        if (!items.length && Number(listed.subtotals?.addons) > 0) {
+          items = bookingFirewoodItems((await getBookingV2Raw(id)) as LodgifyBooking);
+        }
+        if (items.length) orders.push({ key: `booking:${id}`, items });
       }
       if (arrival <= today) {
         const note = String((await getBookingV1(id))?.note || "");
-        items = items.concat(bookingFirewoodItems(null, note));
+        for (const order of noteFirewoodOrders(note)) {
+          orders.push({ key: `website:${id}:${order.ref}`, items: order.items });
+        }
       }
-      if (!items.length) continue;
       const sendAt = firewoodSendAtMs(arrival, now);
-      if (dryRun || sendAt > now) {
-        actions.push({ bookingId: id, unit, arrival, wood: items.map((i) => i.title), sendAt: new Date(sendAt).toISOString() });
-        continue;
+      for (const { key, items } of orders) {
+        const stateKey = `${STATE_PREFIX}${key}`;
+        if (await redis.get(stateKey)) continue;
+        if (dryRun || sendAt > now) {
+          actions.push({ order: key, unit, arrival, wood: items.map((i) => i.title), sendAt: new Date(sendAt).toISOString() });
+          continue;
+        }
+        if (!(await redis.set(stateKey, "claimed", { nx: true, ex: 600 }))) continue;
+        const { job } = await dispatchJob({
+          kind: "firewood",
+          source: key.startsWith("website:") ? "firewood order (website)" : "firewood booked with stay",
+          property: unit,
+          reservationId: id,
+          guestFirstName: listed.guest?.name,
+          dedupeKey: `firewood-${key}`,
+          ackMinutes: 30,
+          ...firewoodMessages(items, arrival, now, listed.guest?.name),
+        });
+        await redis.set(stateKey, job ? `sent: job ${job.id} (${job.status})` : "sent");
+        actions.push({ order: key, unit, action: "sent", job: job?.id });
       }
-      if (!(await redis.set(stateKey, "claimed", { nx: true, ex: 600 }))) continue;
-      const { job } = await dispatchJob({
-        kind: "firewood",
-        source: "firewood booked with stay",
-        property: unit,
-        reservationId: id,
-        guestFirstName: listed.guest?.name,
-        dedupeKey: `firewood-booking:${id}`,
-        ackMinutes: 30,
-        ...firewoodMessages(items, arrival, now, listed.guest?.name),
-      });
-      await redis.set(stateKey, job ? `sent: job ${job.id} (${job.status})` : "sent");
-      actions.push({ bookingId: id, unit, action: "sent", job: job?.id });
     } catch (err) {
       console.error("[firewood] booking failed:", err instanceof Error ? err.message : err);
-      actions.push({ bookingId: id, unit, action: "error" });
+      actions.push({ order: `booking:${id}`, unit, action: "error" });
     }
   }
   return actions;
