@@ -43,6 +43,14 @@
     {
       "path": "/api/cron/maintenance-jobs",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron?automation=extend-stay&centralHour=19",
+      "schedule": "0 0 * * *"
+    },
+    {
+      "path": "/api/cron?automation=extend-stay&centralHour=19",
+      "schedule": "0 1 * * *"
     }
   ]
 }

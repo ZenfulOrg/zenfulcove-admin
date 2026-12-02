@@ -38,7 +38,7 @@ export function isOwnStripeSessionMetadata(
   // Backward compatible: sessions created before the `app` marker was added
   // (including any in flight during deploy) still carry a kind we set.
   const kind = metadata?.kind;
-  return kind === "kayak_booking" || kind === "commerce_purchase";
+  return kind === "kayak_booking" || kind === "commerce_purchase" || kind === "extend_stay";
 }
 
 function truthyEnv(value: string | undefined) {

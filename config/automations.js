@@ -261,4 +261,47 @@ export const automationConfig = {
     waiverFormSlug: "welcome-to-zenfulcove",
     events: [],
   },
+  // Extend-stay offers: one private message on the first evening of a stay,
+  // for guests who booked on zenfulcove.com only (never Airbnb/OTA guests).
+  // Offers an extra night in the same unit (no turnover, bigger discount) and,
+  // when it fits, the same night in a different unit (new experience).
+  // See lib/extend-stay.js. Public prices are never changed.
+  extendStayOffers: {
+    enabled: false,
+    // "preview" builds and stores offers but sends nothing. "live" sends.
+    mode: "preview",
+    sendHourCentral: 19,
+    // Share of eligible stays that get no offer, to measure real lift.
+    holdoutPercent: 10,
+    // Nights that can be discounted (0 = Sunday ... 6 = Saturday).
+    discountNights: [0, 1, 2, 3, 4],
+    // Fri/Sat may still be offered, at full price, when open.
+    offerFullPriceWeekends: true,
+    // Inclusive YYYY-MM-DD ranges that never get a discount.
+    blackoutRanges: [
+      { start: "2026-12-24", end: "2027-01-01" },
+      { start: "2027-12-24", end: "2028-01-01" },
+    ],
+    taxPercent: 13, // 6% Texas state + 7% Bastrop County hotel tax on the room.
+    sameUnit: { enabled: true, discountPercent: 25 },
+    otherUnit: {
+      enabled: true,
+      discountPercent: 10,
+      // Without a cleaning cost for the unit, a move is never discounted more than this.
+      maxDiscountWithoutCleaningCost: 10,
+    },
+    channels: {
+      lodgifyMessage: true,
+      // Texts only go to guests on the "Text Club" opt-in list.
+      smsToOptedIn: true,
+    },
+    // Keyed by Lodgify property ID.
+    units: {
+      "608952": { name: "The Fairy House", roomTypeId: 675799, sleeps: 6, minNightly: 250, cleaningCost: null, replyWord: "FAIRY", pitch: "two storybook domes with a sauna on the water" },
+      "608953": { name: "The Desert Rose", roomTypeId: 675800, sleeps: 3, minNightly: 180, cleaningCost: null, replyWord: "ROSE", pitch: "our forest dome with a reading loft" },
+      "608954": { name: "The Sky Castle", roomTypeId: 675801, sleeps: 6, minNightly: 250, cleaningCost: null, replyWord: "CASTLE", pitch: "rooftop mini golf and a curved-glass dome" },
+      "608955": { name: "The Bird House", roomTypeId: 675802, sleeps: 8, minNightly: 250, cleaningCost: null, replyWord: "BIRD", pitch: "our big double dome with a sauna" },
+      "754651": { name: "The Doodle House", roomTypeId: 821780, sleeps: 3, minNightly: 160, cleaningCost: null, replyWord: "DOODLE", pitch: "a lakefront tiny home drawn like a living sketch" },
+    },
+  },
 };

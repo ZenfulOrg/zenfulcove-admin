@@ -19,6 +19,10 @@ import {
 } from "@/lib/spaBookings";
 import { refundMassagePayment } from "@/lib/spaPayments";
 import {
+  confirmExtendStayPayment,
+  releaseExtendStayCheckout,
+} from "@/lib/extend-stay-checkout";
+import {
   notifyGuestRequestReceived,
   notifyGuestUnavailable,
   notifyTherapistOfRequest,
@@ -253,6 +257,10 @@ export async function POST(request: Request) {
       await (isPaid
         ? confirmCommercePurchase(session)
         : cancelCommercePurchase(session));
+    } else if (session.metadata?.kind === "extend_stay") {
+      await (isPaid
+        ? confirmExtendStayPayment(session)
+        : releaseExtendStayCheckout(session));
     } else if (session.metadata?.kind === "massage_booking") {
       await (isPaid
         ? confirmMassageBooking(session)
