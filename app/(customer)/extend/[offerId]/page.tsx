@@ -18,9 +18,14 @@ type Option = {
   price: number;
   basePrice: number;
   tax: number;
+  taxLines?: Array<{ label: string; percent: number; amount: number }>;
   total: number;
   pitch?: string;
 };
+
+function usd(n: number) {
+  return `$${(Math.round((Number(n) || 0) * 100) / 100).toFixed(2)}`;
+}
 
 function dateLabel(iso: string) {
   return new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" }).format(
@@ -94,7 +99,7 @@ export default async function ExtendStayPage({
       <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--color-accent)]">One more night</p>
       <h1 className="mt-2 font-serif text-3xl leading-tight">Stay through {day} night, {firstName}?</h1>
       <p className="mt-2 text-sm leading-relaxed text-[var(--color-ink-muted)]">
-        This price is just for guests already staying with us. Taxes are added at checkout.
+        This price is just for guests already staying with us. There’s no cleaning fee; hotel tax is on the room only.
       </p>
       {error && <p className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
       <div className="mt-6 space-y-4">
@@ -116,14 +121,37 @@ export default async function ExtendStayPage({
                 : `${option.pitch ? `${option.pitch[0].toUpperCase()}${option.pitch.slice(1)}. ` : ""}Move in right after your checkout.`}{" "}
               Checkout {dateLabel(option.checkout)} at 11 AM.
             </p>
-            <div className="mt-3 flex items-center justify-between gap-3">
-              <p className="text-lg">
-                <span className="font-semibold">${option.price}</span>
-                {option.price < option.basePrice && (
-                  <span className="ml-2 text-sm text-[var(--color-ink-muted)] line-through">${option.basePrice}</span>
-                )}
-                <span className="ml-1 text-xs text-[var(--color-ink-muted)]">+ ${option.tax.toFixed(2)} tax</span>
-              </p>
+            <dl className="mt-3 space-y-1 text-sm">
+              <div className="flex justify-between gap-3">
+                <dt>Room, {dateLabel(option.night).split(",")[0]} night</dt>
+                <dd>
+                  {option.price < option.basePrice && (
+                    <span className="mr-2 text-[var(--color-ink-muted)] line-through">{usd(option.basePrice)}</span>
+                  )}
+                  {usd(option.price)}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt>Cleaning fee</dt>
+                <dd>None</dd>
+              </div>
+              {(option.taxLines?.length ? option.taxLines : [{ label: "Hotel tax", percent: 0, amount: option.tax }]).map(
+                (t) => (
+                  <div key={t.label} className="flex justify-between gap-3 text-[var(--color-ink-muted)]">
+                    <dt>
+                      {t.label}
+                      {t.percent ? ` (${t.percent}%)` : ""}
+                    </dt>
+                    <dd>{usd(t.amount)}</dd>
+                  </div>
+                )
+              )}
+              <div className="flex justify-between gap-3 border-t border-[var(--color-border)] pt-1 font-semibold">
+                <dt>Total</dt>
+                <dd>{usd(option.total)}</dd>
+              </div>
+            </dl>
+            <div className="mt-3 flex justify-end">
               <button
                 type="submit"
                 className="rounded-full bg-[var(--color-accent)] px-5 py-2 text-sm font-semibold text-white hover:opacity-90"
