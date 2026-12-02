@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { runExtendStayOffers } from "@/lib/extend-stay-runner";
 import { CRON_SECRET } from "@/config/keys";
 import { notifyAutomationFailure } from "@/lib/automation-alerts";
 import { sendSms, validateTwilioConfig } from "@/lib/twilio";
@@ -454,6 +455,8 @@ function parseSelectedAutomations(request) {
     "client-sync": "syncs",
     "salesmate-sync": "salesmate-sync",
     "salesmate-form-sync": "salesmate-sync",
+    "extend-stay": "extend-stay",
+    "extend-stay-offers": "extend-stay",
   };
 
   const normalized = items
@@ -3706,6 +3709,14 @@ export async function POST(request) {
   }
 
   const allLogs = [];
+
+  // Only runs when asked for by name (its own evening cron), never in "run all".
+  if (selectedAutomations.has("extend-stay")) {
+    const extendStayLogs = await runExtendStayOffers(automationConfig, {
+      dryRun: isDryRun,
+    });
+    allLogs.push(...extendStayLogs);
+  }
 
   if (runAllAutomations || selectedAutomations.has("vacancy")) {
     const vacancyLogs = await runVacancyEmails(automationConfig, isDryRun);

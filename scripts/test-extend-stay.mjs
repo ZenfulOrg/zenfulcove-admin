@@ -1,0 +1,112 @@
+// Unit checks for the extend-stay planner: node scripts/test-extend-stay.mjs
+import assert from "node:assert/strict";
+import {
+  buildOfferMessages,
+  isDirectWebsiteBooking,
+  occupiedNightsByProperty,
+  openNightsFromAvailability,
+  optionForReply,
+  planOffersForBooking,
+} from "../lib/extend-stay.js";
+import { automationConfig } from "../config/automations.js";
+
+const settings = automationConfig.extendStayOffers;
+const FAIRY = "608952", ROSE = "608953", SKY = "608954", BIRD = "608955", DOODLE = "754651";
+
+function booking(over = {}) {
+  return {
+    id: 1001, property_id: Number(FAIRY), arrival: "2027-01-22", departure: "2027-01-24", status: "Booked",
+    source: "OH", source_text: "www.zenfulcove.com",
+    guest: { name: "Maya Lopez", email: "m@example.com", phone: "5125550100" },
+    rooms: [{ people: 2 }], ...over,
+  };
+}
+const allOpen = () => new Map([FAIRY, ROSE, SKY, BIRD, DOODLE].map((id) => [id, new Set(["2027-01-23", "2027-01-24", "2027-01-25"])]));
+const prices = { [FAIRY]: 287, [ROSE]: 195, [SKY]: 282, [BIRD]: 292, [DOODLE]: 160 };
+const ctx = (over = {}) => ({ settings, occupied: new Map(), openNights: allOpen(), basePrice: (id) => prices[id], ...over });
+
+// Only website bookings.
+assert.equal(isDirectWebsiteBooking(booking()), true);
+assert.equal(isDirectWebsiteBooking(booking({ source: "AirbnbIntegration", source_text: "" })), false);
+assert.equal(isDirectWebsiteBooking(booking({ source: "OH", source_text: "evil.com" })), false);
+assert.equal(isDirectWebsiteBooking(booking({ source: "PublicApi", source_text: "zenfulcove-onsite" })), true);
+assert.equal(planOffersForBooking(booking({ source: "BookingCom", source_text: "" }), ctx()).eligible, false);
+
+// Sunday night (departure 2027-01-24): same unit 25% off, plus one move option.
+let plan = planOffersForBooking(booking(), ctx());
+assert.equal(plan.eligible, true);
+assert.equal(plan.options[0].type, "same");
+assert.equal(plan.options[0].price, 250); // 287*0.75=215 → floored at Fairy min $250
+assert.equal(plan.options[0].basePrice, 287);
+const move = plan.options.find((o) => o.type === "other");
+assert.ok(move, "has a move option");
+assert.equal(move.discountPercent <= 10, true, "move capped at 10% without cleaning cost");
+assert.equal(plan.options.length, 2);
+
+// Group of 5 never sees a 3-person unit.
+plan = planOffersForBooking(booking({ rooms: [{ people: 5 }] }), ctx());
+for (const o of plan.options.filter((o) => o.type === "other")) {
+  assert.ok(![ROSE, DOODLE].includes(o.propertyId), "too small unit offered");
+}
+
+// Move requires the other unit to be empty the night before.
+const occupied = occupiedNightsByProperty([
+  booking({ id: 2, property_id: Number(BIRD), arrival: "2027-01-22", departure: "2027-01-24", source: "AirbnbIntegration", source_text: "" }),
+  booking({ id: 3, property_id: Number(SKY), arrival: "2027-01-23", departure: "2027-01-24", source: "AirbnbIntegration", source_text: "" }),
+  booking({ id: 4, property_id: Number(ROSE), arrival: "2027-01-23", departure: "2027-01-24", source: "AirbnbIntegration", source_text: "" }),
+]);
+plan = planOffersForBooking(booking(), ctx({ occupied }));
+assert.equal(plan.options.find((o) => o.type === "other")?.propertyId, DOODLE);
+
+// Same unit taken → only the move.
+plan = planOffersForBooking(booking(), ctx({ occupied: occupiedNightsByProperty([booking({ id: 9, arrival: "2027-01-24", departure: "2027-01-26", source: "AirbnbIntegration", source_text: "" })]) }));
+assert.equal(plan.options.some((o) => o.type === "same"), false);
+assert.equal(plan.options.length, 1);
+
+// Unknown availability fails closed.
+plan = planOffersForBooking(booking(), ctx({ openNights: new Map() }));
+assert.equal(plan.eligible, false);
+
+// Saturday night: full price only (no discount).
+plan = planOffersForBooking(booking({ arrival: "2027-01-22", departure: "2027-01-23" }), ctx());
+assert.equal(plan.options[0].price, plan.options[0].basePrice);
+
+// Holiday blackout: full price.
+plan = planOffersForBooking(booking({ arrival: "2026-12-27", departure: "2026-12-28" }), ctx({ openNights: new Map([[FAIRY, new Set(["2026-12-28"])]]) }));
+assert.equal(plan.options[0].discountPercent, 0);
+
+// Cleaning cost floors the move price.
+const withCleaning = { ...settings, units: { ...settings.units, [DOODLE]: { ...settings.units[DOODLE], cleaningCost: 60 } }, otherUnit: { ...settings.otherUnit, discountPercent: 40 } };
+plan = planOffersForBooking(booking(), ctx({ settings: withCleaning, occupied }));
+const doodle = plan.options.find((o) => o.propertyId === DOODLE);
+assert.equal(doodle.price, 160, "min 160 + cleaning 60 = 220 > public 160, so public price");
+
+// Never above public price.
+for (const o of planOffersForBooking(booking(), ctx()).options) assert.ok(o.price <= o.basePrice);
+
+// Availability parsing (both Lodgify shapes).
+assert.deepEqual([...openNightsFromAvailability([{ periods: [{ start: "2027-01-23", end: "2027-01-24", available: 1 }, { start: "2027-01-25", end: "2027-01-25", available: 0 }] }], "2027-01-23", "2027-01-25")], ["2027-01-23", "2027-01-24"]);
+assert.deepEqual([...openNightsFromAvailability([{ start_date: "2027-01-23", end_date: "2027-01-23", is_available: true }], "2027-01-23", "2027-01-24")], ["2027-01-23"]);
+assert.equal(openNightsFromAvailability({ weird: true }, "2027-01-23", "2027-01-24").size, 0);
+
+// Messages + replies.
+plan = planOffersForBooking(booking(), ctx({ occupied }));
+const msgs = buildOfferMessages({ firstName: "Maya", currentUnitName: "The Fairy House", options: plan.options, offerUrl: "https://stay.zenfulcove.com/extend/abc" });
+assert.match(msgs.sms, /hope the Fairy House is treating you well tonight/);
+assert.match(msgs.sms, /reply STAY/);
+assert.match(msgs.sms, /reply DOODLE/);
+assert.match(msgs.lodgify, /https:\/\/stay\.zenfulcove\.com\/extend\/abc/);
+assert.doesNotMatch(msgs.sms, /!{2}|DEAL|hurry/i);
+const offer = { options: plan.options };
+assert.equal(optionForReply(offer, "stay")?.type, "same");
+assert.equal(optionForReply(offer, " Doodle! ")?.propertyId, DOODLE);
+assert.equal(optionForReply(offer, "yes")?.type, "same");
+assert.equal(optionForReply(offer, "what time is checkout?"), null);
+const single = planOffersForBooking(booking(), ctx({ settings: { ...settings, otherUnit: { enabled: false } } }));
+const singleMsgs = buildOfferMessages({ firstName: "Maya", currentUnitName: "The Fairy House", options: single.options, offerUrl: "u" });
+assert.match(singleMsgs.sms, /If you're not ready to leave Sunday, the house is open Sunday night/);
+assert.match(singleMsgs.sms, /\$250 instead of \$287/);
+
+console.log("extend-stay planner: all checks passed");
+console.log("\nSample text (two options):\n" + msgs.sms);
+console.log("\nSample text (one option):\n" + singleMsgs.sms);

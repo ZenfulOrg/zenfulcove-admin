@@ -3,6 +3,7 @@ import { validateTwilioSignature, normalizePhone } from "@/lib/twilio";
 import { appendSmsMessage, getConfig } from "@/lib/kv";
 import { sendPlainEmail } from "@/lib/sendgrid";
 import { handleWorkerMessage } from "@/lib/maintenance";
+import { handleExtendStayReply } from "@/lib/extend-stay-replies";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -76,6 +77,14 @@ export async function POST(request) {
       status: "received",
     },
   });
+
+  // A reply to an extend-stay offer ("STAY", "ROSE") gets the payment link back.
+  // It is still kept in the inbox above so the team sees the conversation.
+  try {
+    await handleExtendStayReply({ from: contactPhone, body });
+  } catch (err) {
+    console.error("Extend-stay reply handling failed:", err);
+  }
 
   try {
     await notifyInboundMessage({ twilioNumber, contactPhone, body });
