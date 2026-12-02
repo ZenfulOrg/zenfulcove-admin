@@ -30,7 +30,7 @@ type Offer = {
   createdAt: string;
 };
 
-type Unit = { name: string; minNightly: number; cleaningCost: number | null; sleeps: number; enabled?: boolean };
+type Unit = { name: string; minNightly: number; floorPrice?: number; cleaningCost: number | null; sleeps: number; enabled?: boolean };
 
 type Settings = {
   enabled: boolean;
@@ -169,7 +169,7 @@ export default function ExtendStayManager() {
             const units: Record<string, Record<string, unknown>> = {};
             for (const id of Object.keys(settings.units)) {
               units[id] = {
-                minNightly: f.get(`min-${id}`),
+                floorPrice: f.get(`floor-${id}`),
                 cleaningCost: f.get(`clean-${id}`),
                 enabled: f.get(`enabled-${id}`) === "on",
               };
@@ -213,7 +213,8 @@ export default function ExtendStayManager() {
               <tr>
                 <th className="py-2">Unit</th>
                 <th>Sleeps</th>
-                <th>Lowest price per night</th>
+                <th>Public minimum</th>
+                <th>Lowest offer price</th>
                 <th>Cleaning cost (for moves)</th>
                 <th>Offer as a move</th>
               </tr>
@@ -223,8 +224,9 @@ export default function ExtendStayManager() {
                 <tr key={id} className="border-t border-[var(--color-border)]">
                   <td className="py-2">{unit.name}</td>
                   <td>{unit.sleeps}</td>
+                  <td>${unit.minNightly}</td>
                   <td>
-                    $<input name={`min-${id}`} type="number" min={0} defaultValue={unit.minNightly} className={input} />
+                    $<input name={`floor-${id}`} type="number" min={0} defaultValue={unit.floorPrice ?? unit.minNightly} className={input} />
                   </td>
                   <td>
                     $<input name={`clean-${id}`} type="number" min={0} defaultValue={unit.cleaningCost ?? ""} placeholder="not set" className={input} />
@@ -237,7 +239,10 @@ export default function ExtendStayManager() {
             </tbody>
           </table>
           <p className="text-xs text-[var(--color-ink-muted)]">
-            Until a unit has a cleaning cost, a move into it is never discounted more than 10%.
+            Public minimum is the PriceLabs floor guests see on the website. Lowest offer price is how low a private
+            offer may go; weeknights already sit at the public minimum, so it must be lower for a discount to show. A move
+            is never priced below the lowest offer price plus that unit&apos;s cleaning cost, and until a cleaning cost is set,
+            a move is never discounted more than 10%.
           </p>
           <div className="flex items-center gap-3">
             <button type="submit" disabled={saving} className="rounded-full bg-[var(--color-accent)] px-5 py-2 font-semibold text-white disabled:opacity-60">
