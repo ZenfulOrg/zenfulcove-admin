@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { moveStatsFromOffers } from "@/lib/extend-stay";
 
 type Option = {
   key: string;
@@ -11,6 +12,8 @@ type Option = {
   basePrice: number;
   discountPercent: number;
   total: number;
+  propertyId?: string;
+  score?: { total: number; size: number; signature: number; setting: number; money: number; method: string; yesRate?: number };
 };
 
 type Offer = {
@@ -94,6 +97,11 @@ export default function ExtendStayManager() {
       active = false;
     };
   }, []);
+
+  const moveStats = useMemo(
+    () => moveStatsFromOffers(offers) as Record<string, { shown: number; accepted: number }>,
+    [offers]
+  );
 
   const stats = useMemo(() => {
     const sent = offers.filter((o) => ["sent", "checkout_started", "paid", "unavailable", "refunded_unavailable"].includes(o.status));
@@ -280,6 +288,12 @@ export default function ExtendStayManager() {
                       {r.options.map((o) => (
                         <li key={o.key}>
                           {o.type === "same" ? "Same unit" : `Move to ${o.unitName}`}: ${o.price} (public ${o.basePrice}, {o.discountPercent}% off) · ${o.total.toFixed(2)} with tax
+                          {o.score && (
+                            <span className="text-[var(--color-ink-muted)]">
+                              {" "}· score {o.score.total} ({o.score.method}: size {o.score.size}, signature {o.score.signature}, setting {o.score.setting}, money {o.score.money}
+                              {o.score.yesRate !== undefined ? `, yes-rate ${Math.round(o.score.yesRate * 100)}%` : ""})
+                            </span>
+                          )}
                         </li>
                       ))}
                     </ul>
@@ -292,6 +306,37 @@ export default function ExtendStayManager() {
             ))}
           </div>
         )}
+      </section>
+
+      <section className={box}>
+        <h2 className="font-serif text-xl">Move offers by unit</h2>
+        <p className="mt-1 text-sm text-[var(--color-ink-muted)]">
+          The move unit is picked by fit (right size, signature stay, lake vs forest) until 30 move offers
+          have gone out; after that each unit&apos;s real yes-rate × profit decides.
+        </p>
+        <table className="mt-3 w-full text-left text-sm">
+          <thead className="text-xs uppercase text-[var(--color-ink-muted)]">
+            <tr>
+              <th className="py-2">Unit</th>
+              <th>Offered as a move</th>
+              <th>Said yes</th>
+              <th>Yes-rate</th>
+            </tr>
+          </thead>
+          <tbody>
+            {Object.entries(settings.units).map(([id, unit]) => {
+              const s = moveStats[id] || { shown: 0, accepted: 0 };
+              return (
+                <tr key={id} className="border-t border-[var(--color-border)]">
+                  <td className="py-2">{unit.name}</td>
+                  <td>{s.shown}</td>
+                  <td>{s.accepted}</td>
+                  <td>{s.shown ? `${Math.round((s.accepted / s.shown) * 100)}%` : "—"}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </section>
 
       <section className={box}>

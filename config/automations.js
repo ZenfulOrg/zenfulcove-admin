@@ -295,6 +295,9 @@ export const automationConfig = {
       discountPercent: 10,
       // Without a cleaning cost for the unit, a move is never discounted more than this.
       maxDiscountWithoutCleaningCost: 10,
+      // Pick the move unit by fit (right size, signature stay, lake vs forest);
+      // after this many delivered move offers, real yes-rates × profit take over.
+      learnAfterOffers: 30,
     },
     channels: {
       lodgifyMessage: true,
@@ -307,11 +310,11 @@ export const automationConfig = {
     // cleaningCost = the guest cleaning fee (cleaners are salaried, but a move is extra
     // work, so a move must still clear floorPrice + this fee).
     units: {
-      "608952": { name: "The Fairy House", roomTypeId: 675799, sleeps: 6, minNightly: 250, floorPrice: 190, cleaningCost: 90, replyWord: "FAIRY", pitch: "two storybook domes with a sauna on the water" },
-      "608953": { name: "The Desert Rose", roomTypeId: 675800, sleeps: 3, minNightly: 180, floorPrice: 135, cleaningCost: 60, replyWord: "ROSE", pitch: "our forest dome with a reading loft" },
-      "608954": { name: "The Sky Castle", roomTypeId: 675801, sleeps: 6, minNightly: 250, floorPrice: 190, cleaningCost: 90, replyWord: "CASTLE", pitch: "rooftop mini golf and a curved-glass dome" },
-      "608955": { name: "The Bird House", roomTypeId: 675802, sleeps: 8, minNightly: 250, floorPrice: 190, cleaningCost: 125, replyWord: "BIRD", pitch: "our big double dome with a sauna" },
-      "754651": { name: "The Doodle House", roomTypeId: 821780, sleeps: 3, minNightly: 160, floorPrice: 120, cleaningCost: 40, replyWord: "DOODLE", pitch: "a lakefront tiny home drawn like a living sketch" },
+      "608952": { name: "The Fairy House", roomTypeId: 675799, sleeps: 6, minNightly: 250, floorPrice: 190, cleaningCost: 90, replyWord: "FAIRY", setting: "lake", signature: 3, pitch: "two storybook domes with a sauna on the water" },
+      "608953": { name: "The Desert Rose", roomTypeId: 675800, sleeps: 3, minNightly: 180, floorPrice: 135, cleaningCost: 60, replyWord: "ROSE", setting: "forest", signature: 1, pitch: "our forest dome with a reading loft" },
+      "608954": { name: "The Sky Castle", roomTypeId: 675801, sleeps: 6, minNightly: 250, floorPrice: 190, cleaningCost: 90, replyWord: "CASTLE", setting: "lake", signature: 3, pitch: "rooftop mini golf and a curved-glass dome" },
+      "608955": { name: "The Bird House", roomTypeId: 675802, sleeps: 8, minNightly: 250, floorPrice: 190, cleaningCost: 125, replyWord: "BIRD", setting: "forest", signature: 0, pitch: "our big double dome with a sauna" },
+      "754651": { name: "The Doodle House", roomTypeId: 821780, sleeps: 3, minNightly: 160, floorPrice: 120, cleaningCost: 40, replyWord: "DOODLE", setting: "lake", signature: 2, pitch: "a lakefront tiny home drawn like a living sketch" },
     },
   },
 };
