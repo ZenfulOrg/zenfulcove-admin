@@ -30,6 +30,7 @@ export async function POST(request: Request) {
     units[id] = {
       ...units[id],
       minNightly: money(update.minNightly) ?? units[id].minNightly,
+      floorPrice: money(update.floorPrice) ?? units[id].floorPrice,
       cleaningCost: "cleaningCost" in update ? money(update.cleaningCost) : units[id].cleaningCost,
       enabled: update.enabled === undefined ? units[id].enabled !== false : Boolean(update.enabled),
     };

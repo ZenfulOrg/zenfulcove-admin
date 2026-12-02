@@ -36,7 +36,7 @@ assert.equal(planOffersForBooking(booking({ source: "BookingCom", source_text: "
 let plan = planOffersForBooking(booking(), ctx());
 assert.equal(plan.eligible, true);
 assert.equal(plan.options[0].type, "same");
-assert.equal(plan.options[0].price, 250); // 287*0.75=215 → floored at Fairy min $250
+assert.equal(plan.options[0].price, 215); // 287*0.75=215, above Fairy private floor $190
 assert.equal(plan.options[0].basePrice, 287);
 const move = plan.options.find((o) => o.type === "other");
 assert.ok(move, "has a move option");
@@ -79,7 +79,11 @@ assert.equal(plan.options[0].discountPercent, 0);
 const withCleaning = { ...settings, units: { ...settings.units, [DOODLE]: { ...settings.units[DOODLE], cleaningCost: 60 } }, otherUnit: { ...settings.otherUnit, discountPercent: 40 } };
 plan = planOffersForBooking(booking(), ctx({ settings: withCleaning, occupied }));
 const doodle = plan.options.find((o) => o.propertyId === DOODLE);
-assert.equal(doodle.price, 160, "min 160 + cleaning 60 = 220 > public 160, so public price");
+assert.equal(doodle.price, 160, "floor 120 + cleaning 60 = 180 > public 160, so public price");
+
+// Weeknight already at the public minimum still gets the private discount.
+const atMin = planOffersForBooking(booking(), ctx({ basePrice: (id) => (id === FAIRY ? 250 : prices[id]) }));
+assert.equal(atMin.options[0].price, 190, "250*0.75=188 → private floor $190");
 
 // Never above public price.
 for (const o of planOffersForBooking(booking(), ctx()).options) assert.ok(o.price <= o.basePrice);
@@ -105,7 +109,7 @@ assert.equal(optionForReply(offer, "what time is checkout?"), null);
 const single = planOffersForBooking(booking(), ctx({ settings: { ...settings, otherUnit: { enabled: false } } }));
 const singleMsgs = buildOfferMessages({ firstName: "Maya", currentUnitName: "The Fairy House", options: single.options, offerUrl: "u" });
 assert.match(singleMsgs.sms, /If you're not ready to leave Sunday, the house is open Sunday night/);
-assert.match(singleMsgs.sms, /\$250 instead of \$287/);
+assert.match(singleMsgs.sms, /\$215 instead of \$287/);
 
 console.log("extend-stay planner: all checks passed");
 console.log("\nSample text (two options):\n" + msgs.sms);
