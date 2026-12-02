@@ -10,6 +10,7 @@ import {
   getAppBaseUrl,
 } from "@/lib/stripe";
 import {
+  claimCommerceFulfillment,
   getConfig,
   getExtendStayOffer,
   saveExtendStayOffer,
@@ -28,6 +29,7 @@ import {
 } from "@/lib/extend-stay";
 import { todayCentralIso } from "@/lib/extend-stay-runner";
 import { sendPlainEmail } from "@/lib/sendgrid";
+import { fulfillExtendStay } from "@/lib/extend-stay-fulfill";
 
 type StripeMode = "test" | "live";
 type SessionParams = NonNullable<Parameters<Stripe["checkout"]["sessions"]["create"]>[0]>;
@@ -50,6 +52,7 @@ type OfferOption = {
   tax: number;
   total: number;
   replyWord: string;
+  roomTypeId?: number;
 };
 
 type Offer = {
@@ -57,6 +60,8 @@ type Offer = {
   bookingId: string;
   propertyId: string;
   unitName: string;
+  arrival?: string;
+  people?: number;
   night: string;
   status: string;
   guest: { firstName?: string; name?: string; email?: string; phone?: string };
@@ -215,8 +220,12 @@ export async function confirmExtendStayPayment(session: Stripe.Checkout.Session)
 
   const intent = paymentIntentId(session);
   const amount = (session.amount_total || 0) / 100;
+  const paymentRef = intent || session.id;
 
-  if (!(await isOptionStillOpen(offer, option))) {
+  // Webhook retries and async success can both arrive: only one run fulfils.
+  if (!(await claimCommerceFulfillment(`extend-stay:${offerId}`, 300))) return;
+
+  const refundAndApologize = async (status: string, reason: string) => {
     let refundId: string | null = null;
     try {
       const stripe = createStripeClient(session.livemode ? "live" : "test");
@@ -226,17 +235,33 @@ export async function confirmExtendStayPayment(session: Stripe.Checkout.Session)
     }
     await saveExtendStayOffer({
       ...offer,
-      status: "refunded_unavailable",
-      accepted: { option: option.key, sessionId: session.id, paymentIntent: intent, amount, refundId },
+      status,
+      accepted: { option: option.key, sessionId: session.id, paymentIntent: intent, amount, refundId, reason },
     });
     await sendBookingMessage(offer.bookingId, {
       subject: "About your extra night",
-      message: `Hi ${offer.guest?.firstName || "there"}, we're so sorry: ${weekdayName(option.night)} night was booked by another guest just before your payment went through, so we've refunded you in full${refundId ? "" : " (our team is processing it now)"}. Thank you for wanting to stay longer!\nThe Zenfulcove Team`,
+      message: `Hi ${offer.guest?.firstName || "there"}, we're so sorry: we couldn't hold ${weekdayName(option.night)} night for you after all, so we've refunded you in full${refundId ? "" : " (it's on its way)"}. Thank you for wanting to stay longer!\nThe Zenfulcove Team`,
     }).catch((err: Error) => console.error("[extend-stay] guest refund message failed:", err));
-    await alertTeam(`[Extend stay] Refunded: ${option.unitName} ${option.night} was taken`, [
-      `Booking ${offer.bookingId} (${offer.guest?.name || ""}) paid $${amount} but ${option.unitName} was no longer open on ${option.night}.`,
-      refundId ? `Refunded automatically (${refundId}).` : "AUTOMATIC REFUND FAILED — refund in Stripe now.",
+    await alertTeam(`[Extend stay] Refunded: ${option.unitName} ${option.night}`, [
+      `Booking ${offer.bookingId} (${offer.guest?.name || ""}) paid $${amount.toFixed(2)} for ${option.unitName} on ${option.night}, but: ${reason}`,
+      refundId ? `Refunded automatically (${refundId}). No action needed.` : "AUTOMATIC REFUND FAILED: refund this payment in Stripe.",
     ]).catch(() => {});
+  };
+
+  if (!(await isOptionStillOpen(offer, option))) {
+    await refundAndApologize("refunded_unavailable", "the night was booked by someone else first.");
+    return;
+  }
+
+  let fulfilment: Awaited<ReturnType<typeof fulfillExtendStay>>;
+  try {
+    fulfilment = await fulfillExtendStay({ offer, option, amountPaid: amount, paymentRef });
+  } catch (err) {
+    console.error(`[extend-stay] Lodgify booking failed for ${offerId}:`, err);
+    await refundAndApologize(
+      "refunded_unavailable",
+      `Lodgify would not create the booking (${err instanceof Error ? err.message : String(err)}).`
+    );
     return;
   }
 
@@ -255,42 +280,43 @@ export async function confirmExtendStayPayment(session: Stripe.Checkout.Session)
       livemode: session.livemode,
       paidAt: new Date().toISOString(),
     },
+    fulfilment,
   });
 
   const moving = option.type === "other";
-  const note = [
-    `[Extend stay ${offer.id}] Guest paid $${amount.toFixed(2)} (Stripe ${intent || session.id}) for an extra night:`,
-    `${option.unitName}, ${option.night} → check out ${option.checkout}. Room $${option.price} + tax.`,
-    moving ? "MOVE: guest switches units after checkout." : "SAME UNIT: no turnover on the original checkout day.",
-  ].join("\n");
-  await appendBookingNote(offer.bookingId, note, { marker: `[Extend stay ${offer.id}]` }).catch((err: Error) =>
-    console.error("[extend-stay] booking note failed:", err)
-  );
+  await appendBookingNote(
+    offer.bookingId,
+    `[Extend stay ${offer.id}] Guest bought an extra night: ${option.unitName}, ${option.night} (check out ${option.checkout}), $${amount.toFixed(2)} via Stripe. Lodgify booking ${fulfilment.extensionBookingId}.${moving ? "" : ` Same guest stays on: no turnover on ${option.night}.`}`,
+    { marker: `[Extend stay ${offer.id}]` }
+  ).catch((err: Error) => console.error("[extend-stay] booking note failed:", err));
 
   await sendBookingMessage(offer.bookingId, {
     subject: "Your extra night is booked",
     message: moving
-      ? `Hi ${offer.guest?.firstName || "there"}, you're all set for ${weekdayName(option.night)} night in ${option.unitName}! Check out of ${offer.unitName} as usual and we'll send your door code for ${option.unitName} before you move over. Checkout from ${option.unitName} is ${nightLabel(option.checkout)} at 11 AM.\nThe Zenfulcove Team`
-      : `Hi ${offer.guest?.firstName || "there"}, you're all set: ${offer.unitName} is yours through ${weekdayName(option.night)} night. We'll keep your door code working, and checkout is now ${nightLabel(option.checkout)} at 11 AM.\nThe Zenfulcove Team`,
+      ? `Hi ${offer.guest?.firstName || "there"}, you're all set for ${weekdayName(option.night)} night in ${option.unitName}! Check out of ${offer.unitName} as usual and head over any time after 11 AM; we've sent your door code in a separate message. Checkout from ${option.unitName} is ${nightLabel(option.checkout)} at 11 AM.\nThe Zenfulcove Team`
+      : `Hi ${offer.guest?.firstName || "there"}, you're all set: ${offer.unitName} is yours through ${weekdayName(option.night)} night. Your door code keeps working, and checkout is now ${nightLabel(option.checkout)} at 11 AM.\nThe Zenfulcove Team`,
   }).catch((err: Error) => console.error("[extend-stay] guest confirmation failed:", err));
 
-  await alertTeam(
-    `[Extend stay] ACTION: add ${option.unitName} ${option.night} in Lodgify`,
-    [
-      `${offer.guest?.name || "A guest"} (booking ${offer.bookingId}) paid $${amount.toFixed(2)} for ${option.unitName}, night of ${option.night} (check out ${option.checkout}).`,
-      "",
-      "Please do now, before the night can be booked by someone else:",
-      moving
-        ? `1. In Lodgify, block/add a 1-night booking for ${option.unitName} on ${option.night} for this guest (paid via Stripe, don't charge again).`
-        : `1. In Lodgify, change booking ${offer.bookingId}'s checkout to ${option.checkout} (or add a 1-night booking on ${option.night}), paid via Stripe.`,
-      moving
-        ? `2. Make sure the guest has a door code for ${option.unitName} from 11 AM on ${option.night}.`
-        : `2. Extend the guest's door code to ${option.checkout} 11 AM so it doesn't expire at the original checkout.`,
-      moving ? `3. Cleaners: ${offer.unitName} turns over as planned; ${option.unitName} is already clean.` : `3. Cleaners: skip the ${offer.unitName} turnover on ${option.night}.`,
-      "",
+  if (fulfilment.needsTeam) {
+    await alertTeam(`[Extend stay] Needs a hand: ${option.unitName} ${option.night}`, [
+      `${offer.guest?.name || "A guest"} (booking ${offer.bookingId}) paid $${amount.toFixed(2)} for ${option.unitName}, night of ${option.night}.`,
+      `Lodgify booking ${fulfilment.extensionBookingId} was created (status: ${fulfilment.lodgifyStatus}).`,
+      fulfilment.doorCode.ok
+        ? "Door code: done."
+        : `Door code NOT done automatically: ${fulfilment.doorCode.detail}. Please give the guest a working code through ${option.checkout} 11 AM.`,
       `Offer: ${getAppBaseUrl()}/admin/extend-stay`,
-    ]
-  ).catch((err: Error) => console.error("[extend-stay] team alert failed:", err));
+    ]).catch(() => {});
+  } else {
+    await alertTeam(`[Extend stay] Sold: ${option.unitName} ${option.night} ($${amount.toFixed(2)})`, [
+      `${offer.guest?.name || "A guest"} added ${option.unitName} on ${option.night}. Everything was done automatically:`,
+      `- Lodgify booking ${fulfilment.extensionBookingId} (Booked)`,
+      `- Door code: ${fulfilment.doorCode.detail}`,
+      moving
+        ? `- ${option.unitName} was empty the night before, so it's already clean.`
+        : `- Same guest staying on: no turnover on ${option.night}.`,
+      "No action needed.",
+    ]).catch(() => {});
+  }
 }
 
 /** Stripe webhook: checkout expired or failed — the offer can be accepted again. */

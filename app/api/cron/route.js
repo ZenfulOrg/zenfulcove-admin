@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { runExtendStayOffers } from "@/lib/extend-stay-runner";
+import { runExtendStayOffers, runExtendStaySelfTest } from "@/lib/extend-stay-runner";
+import { isExtendStayExtensionBooking } from "@/lib/kv";
 import { CRON_SECRET } from "@/config/keys";
 import { notifyAutomationFailure } from "@/lib/automation-alerts";
 import { sendSms, validateTwilioConfig } from "@/lib/twilio";
@@ -457,6 +458,7 @@ function parseSelectedAutomations(request) {
     "salesmate-form-sync": "salesmate-sync",
     "extend-stay": "extend-stay",
     "extend-stay-offers": "extend-stay",
+    "extend-stay-selftest": "extend-stay-selftest",
   };
 
   const normalized = items
@@ -925,6 +927,19 @@ export async function runWaiverReminders(automationConfig, dryRunOverride) {
           continue;
         }
 
+        // Extra nights sold by an extend-stay offer: the guest already did the
+        // forms on their original booking.
+        if (await isExtendStayExtensionBooking(bookingId)) {
+          logs.push({
+            timestamp: new Date().toISOString(),
+            automation: automationName,
+            property: propertyName,
+            action: `Skipped booking ${bookingId}: extend-stay extra night (forms done on the original booking)`,
+            status: "skipped",
+          });
+          continue;
+        }
+
         try {
           const hasWaiver = usesLocalForm
             ? bookingHasLocalFormSubmission(bookingId, waiverSubmissions)
@@ -1205,6 +1220,17 @@ export async function runAccessCodeRelease(automationConfig, dryRunOverride, opt
         ...(bookingSource.label ? { bookingChannel: bookingSource.label } : {}),
         ...(bookingSource.source ? { bookingSource: bookingSource.source } : {}),
         ...(bookingSource.sourceText ? { bookingSourceText: bookingSource.sourceText } : {}),
+      });
+      continue;
+    }
+
+    if (await isExtendStayExtensionBooking(bookingId)) {
+      logs.push({
+        timestamp: new Date().toISOString(),
+        automation: automationName,
+        property: propertyName,
+        action: `Skipped booking ${bookingId}: extend-stay extra night (door code handled by the offer)`,
+        status: "skipped",
       });
       continue;
     }
@@ -3709,6 +3735,12 @@ export async function POST(request) {
   }
 
   const allLogs = [];
+
+  // One-off live check of the Lodgify booking write used by extend-stay
+  // fulfilment: creates a far-future test booking, reads it, deletes it.
+  if (selectedAutomations.has("extend-stay-selftest")) {
+    allLogs.push(...(await runExtendStaySelfTest()));
+  }
 
   // Only runs when asked for by name (its own evening cron), never in "run all".
   if (selectedAutomations.has("extend-stay")) {
