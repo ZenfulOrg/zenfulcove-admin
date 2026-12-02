@@ -92,6 +92,10 @@ assert.equal(doodle.price, 160, "floor 120 + cleaning 60 = 180 > public 160, so 
 const atMin = planOffersForBooking(booking(), ctx({ basePrice: (id) => (id === FAIRY ? 250 : prices[id]) }));
 assert.equal(atMin.options[0].price, 190, "250*0.75=188 → private floor $190");
 
+// No token discounts: when the floor leaves under 5% off, the public price is used.
+const tiny = planOffersForBooking(booking(), ctx({ settings: { ...settings, otherUnit: { ...settings.otherUnit, enabled: false } }, basePrice: () => 196 }));
+assert.equal(tiny.options[0].price, 196, "190 floor on a 196 public price is <5% off, so full price");
+
 // Never above public price.
 for (const o of planOffersForBooking(booking(), ctx()).options) assert.ok(o.price <= o.basePrice);
 
