@@ -282,7 +282,13 @@ export const automationConfig = {
       { start: "2026-12-24", end: "2027-01-01" },
       { start: "2027-12-24", end: "2028-01-01" },
     ],
-    taxPercent: 13, // 6% Texas state + 7% Bastrop County hotel tax on the room.
+    // Hotel taxes on the room only, same as the website (cleaning is never charged
+    // on these offers). Shown to the guest line by line.
+    taxes: [
+      { label: "Texas state hotel tax", percent: 6 },
+      { label: "Bastrop County hotel tax", percent: 7 },
+    ],
+    taxPercent: 13, // total of the lines above (fallback for older saved offers)
     sameUnit: { enabled: true, discountPercent: 25 },
     otherUnit: {
       enabled: true,

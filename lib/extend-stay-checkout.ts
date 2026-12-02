@@ -25,6 +25,8 @@ import {
   addDaysIso,
   occupiedNightsByProperty,
   openNightsFromAvailability,
+  priceBreakdownLines,
+  taxRules,
   weekdayName,
 } from "@/lib/extend-stay";
 import { todayCentralIso } from "@/lib/extend-stay-runner";
@@ -120,12 +122,15 @@ export async function createExtendStayCheckout(offerId: string, optionKey: strin
   }
 
   const config = await getConfig();
-  const taxPercent = Number(config?.extendStayOffers?.taxPercent) || 0;
+  // Use the tax lines the guest was shown on the offer (fallback: current settings).
+  const taxLines: Array<{ label: string; percent: number; amount: number }> =
+    Array.isArray((option as { taxLines?: unknown }).taxLines)
+      ? (option as unknown as { taxLines: Array<{ label: string; percent: number; amount: number }> }).taxLines
+      : taxRules(config?.extendStayOffers).map((t: { label: string; percent: number }) => ({ ...t, amount: Math.round(option.price * t.percent) / 100 }));
   const mode = getExtendStayStripeMode();
   const stripe = createStripeClient(mode);
   const base = getAppBaseUrl();
   const roomCents = Math.round(option.price * 100);
-  const taxCents = Math.round(roomCents * taxPercent) / 100;
 
   const lineItems: LineItem[] = [
     {
@@ -135,18 +140,20 @@ export async function createExtendStayCheckout(offerId: string, optionKey: strin
         unit_amount: roomCents,
         product_data: {
           name: `Extra night: ${option.unitName}`,
-          description: `${nightLabel(option.night)}, check out ${nightLabel(option.checkout)} at 11 AM`,
+          description: `${nightLabel(option.night)}, check out ${nightLabel(option.checkout)} at 11 AM. No cleaning fee.`,
         },
       },
     },
   ];
-  if (taxCents > 0) {
+  for (const line of taxLines) {
+    const amountCents = Math.round(Number(line.amount) * 100);
+    if (amountCents <= 0) continue;
     lineItems.push({
       quantity: 1,
       price_data: {
         currency: "usd",
-        unit_amount: Math.round(taxCents),
-        product_data: { name: `Hotel taxes (${taxPercent}%)` },
+        unit_amount: amountCents,
+        product_data: { name: `${line.label} (${line.percent}%)`, description: "On the room only" },
       },
     });
   }
@@ -293,8 +300,8 @@ export async function confirmExtendStayPayment(session: Stripe.Checkout.Session)
   await sendBookingMessage(offer.bookingId, {
     subject: "Your extra night is booked",
     message: moving
-      ? `Hi ${offer.guest?.firstName || "there"}, you're all set for ${weekdayName(option.night)} night in ${option.unitName}! Check out of ${offer.unitName} as usual and head over any time after 11 AM; we've sent your door code in a separate message. Checkout from ${option.unitName} is ${nightLabel(option.checkout)} at 11 AM.\nThe Zenfulcove Team`
-      : `Hi ${offer.guest?.firstName || "there"}, you're all set: ${offer.unitName} is yours through ${weekdayName(option.night)} night. Your door code keeps working, and checkout is now ${nightLabel(option.checkout)} at 11 AM.\nThe Zenfulcove Team`,
+      ? `Hi ${offer.guest?.firstName || "there"}, you're all set for ${weekdayName(option.night)} night in ${option.unitName}! Check out of ${offer.unitName} as usual and head over any time after 11 AM; we've sent your door code in a separate message. Checkout from ${option.unitName} is ${nightLabel(option.checkout)} at 11 AM.\n\nWhat you paid:\n${priceBreakdownLines(option as never).map((l) => `  ${l}`).join("\n")}\nThe Zenfulcove Team`
+      : `Hi ${offer.guest?.firstName || "there"}, you're all set: ${offer.unitName} is yours through ${weekdayName(option.night)} night. Your door code keeps working, and checkout is now ${nightLabel(option.checkout)} at 11 AM.\n\nWhat you paid:\n${priceBreakdownLines(option as never).map((l) => `  ${l}`).join("\n")}\nThe Zenfulcove Team`,
   }).catch((err: Error) => console.error("[extend-stay] guest confirmation failed:", err));
 
   if (fulfilment.needsTeam) {

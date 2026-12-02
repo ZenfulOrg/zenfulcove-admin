@@ -7,6 +7,7 @@ import {
   openNightsFromAvailability,
   optionForReply,
   planOffersForBooking,
+  priceBreakdownLines,
 } from "../lib/extend-stay.js";
 import { automationConfig } from "../config/automations.js";
 
@@ -103,8 +104,8 @@ assert.equal(openNightsFromAvailability({ weird: true }, "2027-01-23", "2027-01-
 plan = planOffersForBooking(booking(), ctx({ occupied }));
 const msgs = buildOfferMessages({ firstName: "Maya", currentUnitName: "The Fairy House", options: plan.options, offerUrl: "https://stay.zenfulcove.com/extend/abc" });
 assert.match(msgs.sms, /hope the Fairy House is treating you well tonight/);
-assert.match(msgs.sms, /reply STAY/);
-assert.match(msgs.sms, /reply DOODLE/);
+assert.match(msgs.sms, /reply STAY/i);
+assert.match(msgs.sms, /reply DOODLE/i);
 assert.match(msgs.lodgify, /https:\/\/stay\.zenfulcove\.com\/extend\/abc/);
 assert.doesNotMatch(msgs.sms, /!{2}|DEAL|hurry/i);
 const offer = { options: plan.options };
@@ -117,6 +118,26 @@ const singleMsgs = buildOfferMessages({ firstName: "Maya", currentUnitName: "The
 assert.match(singleMsgs.sms, /If you're not ready to leave Sunday, the house is open Sunday night/);
 assert.match(singleMsgs.sms, /\$215 instead of \$287/);
 
+// Tax breakdown: 6% state + 7% county on the room only, no cleaning fee line charged.
+const tx = planOffersForBooking(booking(), ctx({ settings: { ...noCleaning, taxes: settings.taxes } })).options[0];
+assert.deepEqual(tx.taxLines.map((t) => [t.label, t.percent]), [["Texas state hotel tax", 6], ["Bastrop County hotel tax", 7]]);
+assert.equal(tx.taxLines[0].amount, 12.9); // 215 * 6%
+assert.equal(tx.taxLines[1].amount, 15.05); // 215 * 7%
+assert.equal(tx.total, 242.95);
+assert.equal(tx.cleaningFee, 0);
+const lines = priceBreakdownLines(tx);
+assert.deepEqual(lines, [
+  "Room, Sunday night: $215 (usually $287)",
+  "Cleaning fee: none",
+  "Texas state hotel tax (6%): $12.90",
+  "Bastrop County hotel tax (7%): $15.05",
+  "Total: $242.95",
+]);
+const txMsgs = buildOfferMessages({ firstName: "Maya", currentUnitName: "The Fairy House", options: [tx], offerUrl: "u" });
+assert.match(txMsgs.sms, /with no cleaning fee \(\$242\.95 total with hotel tax\)/);
+assert.match(txMsgs.lodgify, /Bastrop County hotel tax \(7%\): \$15\.05/);
+
 console.log("extend-stay planner: all checks passed");
+console.log("\nSample Lodgify message (one option):\n" + txMsgs.lodgify);
 console.log("\nSample text (two options):\n" + msgs.sms);
 console.log("\nSample text (one option):\n" + singleMsgs.sms);
