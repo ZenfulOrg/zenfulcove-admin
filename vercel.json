@@ -22,6 +22,10 @@
     },
     {
       "path": "/api/cron?automation=access-code-retry",
+      "schedule": "5,15,25,35,45,55 16-19 * * *"
+    },
+    {
+      "path": "/api/cron?automation=access-code-retry",
       "schedule": "5,15,25,35,45,55 20-23 * * *"
     },
     {
