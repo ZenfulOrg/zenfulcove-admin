@@ -8,6 +8,7 @@ import {
   optionForReply,
   planOffersForBooking,
   priceBreakdownLines,
+  moveStatsFromOffers,
 } from "../lib/extend-stay.js";
 import { automationConfig } from "../config/automations.js";
 
@@ -140,6 +141,31 @@ assert.deepEqual(lines, [
 const txMsgs = buildOfferMessages({ firstName: "Maya", currentUnitName: "The Fairy House", options: [tx], offerUrl: "u" });
 assert.match(txMsgs.sms, /with no cleaning fee \(\$242\.95 total with hotel tax\)/);
 assert.match(txMsgs.lodgify, /Bastrop County hotel tax \(7%\): \$15\.05/);
+
+// Fit-first move choice.
+const roseCouple = booking({ property_id: Number(ROSE), rooms: [{ people: 2 }] });
+let pick = planOffersForBooking(roseCouple, { ...ctx(), settings }).options.find((o) => o.type === "other");
+assert.equal(pick.propertyId, DOODLE, "couple in the forest dome → lakefront tiny home, not the 8-bed Bird House");
+assert.equal(pick.score.method, "rules");
+assert.ok(pick.score.size === 3 && pick.score.setting === 2);
+// Group of 5 in the Fairy House → Sky Castle (right size, signature), not Bird House.
+pick = planOffersForBooking(booking({ rooms: [{ people: 5 }] }), { ...ctx(), settings }).options.find((o) => o.type === "other");
+assert.equal(pick.propertyId, SKY);
+// Bird House still offered when it's the only fit.
+pick = planOffersForBooking(booking({ rooms: [{ people: 7 }] }), { ...ctx(), settings }).options.find((o) => o.type === "other");
+assert.equal(pick.propertyId, BIRD);
+// After enough results, real yes-rates × profit take over.
+const learned = { [DOODLE]: { shown: 20, accepted: 0 }, [SKY]: { shown: 15, accepted: 9 } };
+pick = planOffersForBooking(roseCouple, { ...ctx(), settings, moveStats: learned }).options.find((o) => o.type === "other");
+assert.equal(pick.score.method, "learned");
+assert.equal(pick.propertyId, SKY, "Sky Castle converts, Doodle never does");
+// Stats from stored offers count only delivered offers.
+const stats = moveStatsFromOffers([
+  { status: "paid", accepted: { option: "other-754651" }, options: [{ type: "other", key: "other-754651", propertyId: DOODLE }] },
+  { status: "sent", options: [{ type: "other", key: "other-754651", propertyId: DOODLE }] },
+  { status: "preview", options: [{ type: "other", key: "other-754651", propertyId: DOODLE }] },
+]);
+assert.deepEqual(stats[DOODLE], { shown: 2, accepted: 1 });
 
 console.log("extend-stay planner: all checks passed");
 console.log("\nSample Lodgify message (one option):\n" + txMsgs.lodgify);
