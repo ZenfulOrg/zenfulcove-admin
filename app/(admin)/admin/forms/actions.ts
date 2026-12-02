@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { invalidatePortalNavCache } from "@/lib/portal-nav-cache";
 import { hasAdminSessionCookie } from "@/lib/adminAuth";
 import { LOCAL_FORM_STAY_UNIT_OPTIONS } from "@/lib/local-form-options";
 import { createSupabaseAdminClient } from "@/lib/supabaseAdmin";
@@ -176,6 +177,7 @@ export async function saveLocalForm(formData: FormData) {
 
   revalidatePath("/admin/forms");
   revalidatePath(`/forms/${row.slug}`);
+  invalidatePortalNavCache();
 }
 
 export async function archiveLocalForm(id: string) {
@@ -191,6 +193,7 @@ export async function archiveLocalForm(id: string) {
 
   if (error) throw new Error(`Archive failed: ${error.message}`);
   revalidatePath("/admin/forms");
+  invalidatePortalNavCache();
 }
 
 export async function deleteLocalForm(id: string) {
@@ -206,4 +209,5 @@ export async function deleteLocalForm(id: string) {
 
   if (error) throw new Error(`Delete failed: ${error.message}`);
   revalidatePath("/admin/forms");
+  invalidatePortalNavCache();
 }
