@@ -51,6 +51,10 @@
     {
       "path": "/api/cron?automation=extend-stay&centralHour=19",
       "schedule": "0 1 * * *"
+    },
+    {
+      "path": "/api/cron?automation=extend-stay-selftest",
+      "schedule": "0 9 1 1 *"
     }
   ]
 }
