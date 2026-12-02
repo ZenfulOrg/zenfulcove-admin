@@ -298,12 +298,14 @@ export const automationConfig = {
     // Keyed by Lodgify property ID. minNightly = the public PriceLabs minimum (info);
     // floorPrice = lowest private offer price. Weeknights already sit at the public
     // minimum, so the private floor has to be lower for a discount to exist at all.
+    // cleaningCost = the guest cleaning fee (cleaners are salaried, but a move is extra
+    // work, so a move must still clear floorPrice + this fee).
     units: {
-      "608952": { name: "The Fairy House", roomTypeId: 675799, sleeps: 6, minNightly: 250, floorPrice: 190, cleaningCost: null, replyWord: "FAIRY", pitch: "two storybook domes with a sauna on the water" },
-      "608953": { name: "The Desert Rose", roomTypeId: 675800, sleeps: 3, minNightly: 180, floorPrice: 135, cleaningCost: null, replyWord: "ROSE", pitch: "our forest dome with a reading loft" },
-      "608954": { name: "The Sky Castle", roomTypeId: 675801, sleeps: 6, minNightly: 250, floorPrice: 190, cleaningCost: null, replyWord: "CASTLE", pitch: "rooftop mini golf and a curved-glass dome" },
-      "608955": { name: "The Bird House", roomTypeId: 675802, sleeps: 8, minNightly: 250, floorPrice: 190, cleaningCost: null, replyWord: "BIRD", pitch: "our big double dome with a sauna" },
-      "754651": { name: "The Doodle House", roomTypeId: 821780, sleeps: 3, minNightly: 160, floorPrice: 120, cleaningCost: null, replyWord: "DOODLE", pitch: "a lakefront tiny home drawn like a living sketch" },
+      "608952": { name: "The Fairy House", roomTypeId: 675799, sleeps: 6, minNightly: 250, floorPrice: 190, cleaningCost: 90, replyWord: "FAIRY", pitch: "two storybook domes with a sauna on the water" },
+      "608953": { name: "The Desert Rose", roomTypeId: 675800, sleeps: 3, minNightly: 180, floorPrice: 135, cleaningCost: 60, replyWord: "ROSE", pitch: "our forest dome with a reading loft" },
+      "608954": { name: "The Sky Castle", roomTypeId: 675801, sleeps: 6, minNightly: 250, floorPrice: 190, cleaningCost: 90, replyWord: "CASTLE", pitch: "rooftop mini golf and a curved-glass dome" },
+      "608955": { name: "The Bird House", roomTypeId: 675802, sleeps: 8, minNightly: 250, floorPrice: 190, cleaningCost: 160, replyWord: "BIRD", pitch: "our big double dome with a sauna" },
+      "754651": { name: "The Doodle House", roomTypeId: 821780, sleeps: 3, minNightly: 160, floorPrice: 120, cleaningCost: 40, replyWord: "DOODLE", pitch: "a lakefront tiny home drawn like a living sketch" },
     },
   },
 };

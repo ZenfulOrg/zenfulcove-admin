@@ -23,7 +23,8 @@ function booking(over = {}) {
 }
 const allOpen = () => new Map([FAIRY, ROSE, SKY, BIRD, DOODLE].map((id) => [id, new Set(["2027-01-23", "2027-01-24", "2027-01-25"])]));
 const prices = { [FAIRY]: 287, [ROSE]: 195, [SKY]: 282, [BIRD]: 292, [DOODLE]: 160 };
-const ctx = (over = {}) => ({ settings, occupied: new Map(), openNights: allOpen(), basePrice: (id) => prices[id], ...over });
+const noCleaning = { ...settings, units: Object.fromEntries(Object.entries(settings.units).map(([id, u]) => [id, { ...u, cleaningCost: null }])) };
+const ctx = (over = {}) => ({ settings: noCleaning, occupied: new Map(), openNights: allOpen(), basePrice: (id) => prices[id], ...over });
 
 // Only website bookings.
 assert.equal(isDirectWebsiteBooking(booking()), true);
@@ -77,6 +78,11 @@ assert.equal(plan.options[0].discountPercent, 0);
 
 // Cleaning cost floors the move price.
 const withCleaning = { ...settings, units: { ...settings.units, [DOODLE]: { ...settings.units[DOODLE], cleaningCost: 60 } }, otherUnit: { ...settings.otherUnit, discountPercent: 40 } };
+// Shipped defaults: every move clears the private floor plus that unit's cleaning fee.
+for (const o of planOffersForBooking(booking(), { ...ctx(), settings }).options.filter((o) => o.type === "other")) {
+  const u = settings.units[o.propertyId];
+  assert.ok(o.price >= Math.min(o.basePrice, u.floorPrice + u.cleaningCost), `move into ${u.name} below floor + cleaning`);
+}
 plan = planOffersForBooking(booking(), ctx({ settings: withCleaning, occupied }));
 const doodle = plan.options.find((o) => o.propertyId === DOODLE);
 assert.equal(doodle.price, 160, "floor 120 + cleaning 60 = 180 > public 160, so public price");
