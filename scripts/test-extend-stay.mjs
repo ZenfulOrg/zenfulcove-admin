@@ -107,11 +107,15 @@ assert.equal(openNightsFromAvailability({ weird: true }, "2027-01-23", "2027-01-
 
 // Messages + replies.
 plan = planOffersForBooking(booking(), ctx({ occupied }));
-const msgs = buildOfferMessages({ firstName: "Maya", currentUnitName: "The Fairy House", options: plan.options, offerUrl: "https://stay.zenfulcove.com/extend/abc" });
+const urls = Object.fromEntries(plan.options.map((o) => [o.key, `https://stay.zenfulcove.com/e/${o.type === "same" ? "SAMEabc" : "MOVEabc"}`]));
+const msgs = buildOfferMessages({ firstName: "Maya", currentUnitName: "The Fairy House", options: plan.options, offerUrl: "https://stay.zenfulcove.com/extend/abc", optionUrls: urls });
 assert.match(msgs.sms, /hope the Fairy House is treating you well tonight/);
-assert.match(msgs.sms, /reply STAY/i);
-assert.match(msgs.sms, /reply DOODLE/i);
-assert.match(msgs.lodgify, /https:\/\/stay\.zenfulcove\.com\/extend\/abc/);
+// One-tap link per option, each at the end of its own line (no trailing punctuation).
+assert.match(msgs.sms, /Stay right where you are: \$215 instead of \$287, no cleaning fee\. \$242\.95 with tax: https:\/\/stay\.zenfulcove\.com\/e\/SAMEabc\n/);
+assert.match(msgs.sms, /Try the Doodle House.*: https:\/\/stay\.zenfulcove\.com\/e\/MOVEabc\n/);
+assert.match(msgs.lodgify, /Add this night: https:\/\/stay\.zenfulcove\.com\/e\/SAMEabc/);
+assert.match(msgs.lodgify, /Add this night: https:\/\/stay\.zenfulcove\.com\/e\/MOVEabc/);
+for (const line of msgs.sms.split("\n")) assert.doesNotMatch(line, /https:\S+[.,)]$/, "URL followed by punctuation");
 assert.doesNotMatch(msgs.sms, /!{2}|DEAL|hurry/i);
 const offer = { options: plan.options };
 assert.equal(optionForReply(offer, "stay")?.type, "same");
@@ -119,7 +123,8 @@ assert.equal(optionForReply(offer, " Doodle! ")?.propertyId, DOODLE);
 assert.equal(optionForReply(offer, "yes")?.type, "same");
 assert.equal(optionForReply(offer, "what time is checkout?"), null);
 const single = planOffersForBooking(booking(), ctx({ settings: { ...settings, otherUnit: { enabled: false } } }));
-const singleMsgs = buildOfferMessages({ firstName: "Maya", currentUnitName: "The Fairy House", options: single.options, offerUrl: "u" });
+const singleMsgs = buildOfferMessages({ firstName: "Maya", currentUnitName: "The Fairy House", options: single.options, offerUrl: "u", optionUrls: { same: "https://stay.zenfulcove.com/e/SAMEabc" } });
+assert.match(singleMsgs.sms, /\nAdd the night: https:\/\/stay\.zenfulcove\.com\/e\/SAMEabc\n/);
 assert.match(singleMsgs.sms, /If you're not ready to leave Sunday, the house is open Sunday night/);
 assert.match(singleMsgs.sms, /\$215 instead of \$287/);
 
