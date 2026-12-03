@@ -32,6 +32,7 @@ import {
 import { todayCentralIso } from "@/lib/extend-stay-runner";
 import { sendPlainEmail } from "@/lib/sendgrid";
 import { fulfillExtendStay } from "@/lib/extend-stay-fulfill";
+import { sendSms } from "@/lib/twilio";
 
 type StripeMode = "test" | "live";
 type SessionParams = NonNullable<Parameters<Stripe["checkout"]["sessions"]["create"]>[0]>;
@@ -300,9 +301,20 @@ export async function confirmExtendStayPayment(session: Stripe.Checkout.Session)
   await sendBookingMessage(offer.bookingId, {
     subject: "Your extra night is booked",
     message: moving
-      ? `Hi ${offer.guest?.firstName || "there"}, you're all set for ${weekdayName(option.night)} night in ${option.unitName}! Check out of ${offer.unitName} as usual and head over any time after 11 AM; we've sent your door code in a separate message. Checkout from ${option.unitName} is ${nightLabel(option.checkout)} at 11 AM.\n\nWhat you paid:\n${priceBreakdownLines(option as never).map((l) => `  ${l}`).join("\n")}\nThe Zenfulcove Team`
+      ? `Hi ${offer.guest?.firstName || "there"}, you're all set for ${weekdayName(option.night)} night in ${option.unitName}! Check out of ${offer.unitName} as usual and head over any time after 11 AM. Your door code and full check-in details for ${option.unitName} are in a separate message. There are no new forms to fill out. Checkout from ${option.unitName} is ${nightLabel(option.checkout)} at 11 AM.\n\nWhat you paid:\n${priceBreakdownLines(option as never).map((l) => `  ${l}`).join("\n")}\nThe Zenfulcove Team`
       : `Hi ${offer.guest?.firstName || "there"}, you're all set: ${offer.unitName} is yours through ${weekdayName(option.night)} night. Your door code keeps working, and checkout is now ${nightLabel(option.checkout)} at 11 AM.\n\nWhat you paid:\n${priceBreakdownLines(option as never).map((l) => `  ${l}`).join("\n")}\nThe Zenfulcove Team`,
   }).catch((err: Error) => console.error("[extend-stay] guest confirmation failed:", err));
+
+  // Guests who said yes by text get the confirmation by text too.
+  const smsChannel = (offer.channels as { sms?: { sentAt?: string } } | undefined)?.sms;
+  if (smsChannel?.sentAt && offer.guest?.phone) {
+    await sendSms({
+      to: offer.guest.phone,
+      body: moving
+        ? `You're all set for ${weekdayName(option.night)} night in ${option.unitName}! Check out of ${offer.unitName} as usual and head over any time after 11 AM. Your door code and check-in details are in your email. Checkout is ${nightLabel(option.checkout)} at 11 AM.\nThe Zenfulcove Team`
+        : `You're all set: ${offer.unitName} is yours through ${weekdayName(option.night)} night. Your door code keeps working, and checkout is now ${nightLabel(option.checkout)} at 11 AM. Receipt is in your email.\nThe Zenfulcove Team`,
+    }).catch((err: Error) => console.error("[extend-stay] confirmation text failed:", err));
+  }
 
   if (fulfilment.needsTeam) {
     await alertTeam(`[Extend stay] Needs a hand: ${option.unitName} ${option.night}`, [

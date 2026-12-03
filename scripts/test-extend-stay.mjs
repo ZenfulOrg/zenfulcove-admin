@@ -167,6 +167,30 @@ const stats = moveStatsFromOffers([
 ]);
 assert.deepEqual(stats[DOODLE], { shown: 2, accepted: 1 });
 
+// Weekly report + pricing recommendation.
+const { summarizeOffers, pricingRecommendations, formatReportEmail } = await import("../lib/extend-stay-report.js");
+const mk = (status, accepted, n = 1) => Array.from({ length: n }, () => ({
+  status, createdAt: new Date().toISOString(),
+  options: [{ type: "same", key: "same" }, { type: "other", key: "other-1" }],
+  ...(accepted ? { accepted: { option: accepted, amount: 214.7 } } : {}),
+}));
+let sum = summarizeOffers([...mk("sent", null, 11), ...mk("paid", "same", 1), ...mk("holdout"), ...mk("preview")]);
+assert.equal(sum.delivered, 12);
+assert.equal(sum.same.offered, 12);
+assert.equal(sum.same.yes, 1);
+assert.equal(sum.revenue, 214.7);
+assert.equal(sum.holdout, 1);
+let recs = pricingRecommendations(sum, settings);
+assert.equal(recs[0].action, "lower", "1 of 12 = 8% -> lower");
+assert.match(recs[0].text, /Fairy House \$190 → \$171/);
+assert.equal(recs[1].action, "lower");
+sum = summarizeOffers([...mk("sent", null, 6), ...mk("paid", "same", 5)]);
+assert.equal(pricingRecommendations(sum, settings)[0].action, "raise");
+sum = summarizeOffers([...mk("sent", null, 3)]);
+assert.equal(pricingRecommendations(sum, settings)[0].action, "wait");
+const email = formatReportEmail({ week: sum, allTime: sum, recommendations: pricingRecommendations(sum, settings), settings: { ...settings, enabled: true, mode: "live" } });
+assert.match(email, /ON, sending to guests/);
+
 console.log("extend-stay planner: all checks passed");
 console.log("\nSample Lodgify message (one option):\n" + txMsgs.lodgify);
 console.log("\nSample text (two options):\n" + msgs.sms);
