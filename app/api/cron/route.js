@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { runExtendStayOffers, runExtendStaySelfTest, runExtendStayWeeklyReport } from "@/lib/extend-stay-runner";
+import { runExtendStayOffers, runExtendStaySelfTest, runExtendStayWeeklyReport, runExtendStayExtendDateSelfTest } from "@/lib/extend-stay-runner";
 import { isExtendStayExtensionBooking } from "@/lib/kv";
 import { CRON_SECRET } from "@/config/keys";
 import { notifyAutomationFailure } from "@/lib/automation-alerts";
@@ -460,6 +460,7 @@ function parseSelectedAutomations(request) {
     "extend-stay-offers": "extend-stay",
     "extend-stay-selftest": "extend-stay-selftest",
     "extend-stay-report": "extend-stay-report",
+    "extend-stay-extend-test": "extend-stay-extend-test",
   };
 
   const normalized = items
@@ -3741,6 +3742,10 @@ export async function POST(request) {
   // fulfilment: creates a far-future test booking, reads it, deletes it.
   if (selectedAutomations.has("extend-stay-report")) {
     allLogs.push(...(await runExtendStayWeeklyReport(automationConfig, { dryRun: isDryRun })));
+  }
+
+  if (selectedAutomations.has("extend-stay-extend-test")) {
+    allLogs.push(...(await runExtendStayExtendDateSelfTest()));
   }
 
   if (selectedAutomations.has("extend-stay-selftest")) {
