@@ -294,7 +294,7 @@ export async function confirmExtendStayPayment(session: Stripe.Checkout.Session)
   const moving = option.type === "other";
   await appendBookingNote(
     offer.bookingId,
-    `[Extend stay ${offer.id}] Guest bought an extra night: ${option.unitName}, ${option.night} (check out ${option.checkout}), $${amount.toFixed(2)} via Stripe. Lodgify booking ${fulfilment.extensionBookingId}.${moving ? "" : ` Same guest stays on: no turnover on ${option.night}.`}`,
+    `[Extend stay ${offer.id}] Guest bought an extra night: ${option.unitName}, ${option.night} (check out ${option.checkout}), $${amount.toFixed(2)} via Stripe. ${fulfilment.extendedOriginal ? `Checkout moved to ${option.checkout}.` : `Lodgify booking ${fulfilment.extensionBookingId}.`}${moving ? "" : ` Same guest stays on: no turnover on ${option.night}.`}`,
     { marker: `[Extend stay ${offer.id}]` }
   ).catch((err: Error) => console.error("[extend-stay] booking note failed:", err));
 
@@ -328,7 +328,9 @@ export async function confirmExtendStayPayment(session: Stripe.Checkout.Session)
   } else {
     await alertTeam(`[Extend stay] Sold: ${option.unitName} ${option.night} ($${amount.toFixed(2)})`, [
       `${offer.guest?.name || "A guest"} added ${option.unitName} on ${option.night}. Everything was done automatically:`,
-      `- Lodgify booking ${fulfilment.extensionBookingId} (Booked)`,
+      fulfilment.extendedOriginal
+        ? `- Lodgify: booking ${fulfilment.extensionBookingId} now checks out ${option.checkout} (one continuous stay on the calendar)`
+        : `- Lodgify booking ${fulfilment.extensionBookingId} (Booked)${moving ? "" : ", labeled STAY-OVER, NO CLEAN"}`,
       `- Door code: ${fulfilment.doorCode.detail}`,
       moving
         ? `- ${option.unitName} was empty the night before, so it's already clean.`
